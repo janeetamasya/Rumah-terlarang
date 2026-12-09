@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Haunted Room</title>
+<style>
+:root{--red:#b43b46;--cream:#e8dfd2}
+*{box-sizing:border-box} body{margin:0;background:#09090d;color:var(--cream);font-family:Georgia,serif;min-height:100vh;display:grid;place-items:center;padding:16px}
+.wrap{width:min(920px,100%)} header{text-align:center;margin-bottom:12px} h1{letter-spacing:5px;color:#d8caca;margin:8px 0;font-size:clamp(25px,5vw,42px)} .sub{color:#9b8c91;font:12px Arial;letter-spacing:3px}
+.panel{background:#15141a;border:1px solid #43353c;border-radius:14px;padding:12px;box-shadow:0 20px 70px #000}
+.hud{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font:14px Arial;color:#ddd;padding:4px 2px 12px}.hud b{color:#f0a6a6}
+canvas{width:100%;height:auto;display:block;background:#17151a;border-radius:8px;border:1px solid #55434a;touch-action:none}
+.controls{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;font:13px Arial;color:#bdb2b5}
+.pad{display:grid;grid-template-columns:repeat(3,42px);gap:4px}.pad button,.action{background:#30232a;color:#f1dddd;border:1px solid #68434b;border-radius:8px;padding:10px;cursor:pointer}.pad button{height:38px}.pad .empty{visibility:hidden}.action:hover,.pad button:hover{background:#59323b}
+#message{min-height:24px;text-align:center;color:#e5b9b9;font:14px Arial;margin:10px 0 2px}
+.overlay{position:fixed;inset:0;background:#07070beF;display:grid;place-items:center;padding:20px;z-index:5}.box{max-width:480px;text-align:center;background:#19161c;border:1px solid #67454e;border-radius:16px;padding:28px;box-shadow:0 0 80px #000}.box h2{font-size:30px;letter-spacing:3px}.box p{font:15px/1.6 Arial;color:#c5b9bd}.box button{background:#8d303d;color:white;border:0;padding:13px 24px;border-radius:8px;font-weight:bold;cursor:pointer}
+@media(max-width:560px){.controls{justify-content:center}.help{width:100%;text-align:center}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div class="sub">SEBUAH PERMAINAN MISTERI</div><h1>THE HAUNTED ROOM</h1><div class="sub">TEMUKAN BARANG • CARI KUNCI • KELUAR</div></header>
+<div class="panel">
+ <div class="hud"><span>Barang: <b id="count">0/3</b></span><span>Waktu: <b id="time">90</b> detik</span><span>Status: <b id="status">Cari petunjuk</b></span></div>
+ <canvas id="game" width="800" height="470" aria-label="Area permainan"></canvas>
+ <div id="message">Gunakan WASD / tombol panah. Dekati benda lalu tekan E atau klik benda.</div>
+ <div class="controls">
+  <div class="pad" aria-label="Kontrol gerak">
+   <span class="empty"></span><button data-key="ArrowUp">▲</button><span class="empty"></span>
+   <button data-key="ArrowLeft">◀</button><button data-key="ArrowDown">▼</button><button data-key="ArrowRight">▶</button>
+  </div>
+  <div class="help">PC: WASD / panah + E &nbsp; • &nbsp; Mobile: tombol arah + tombol aksi</div>
+  <button class="action" id="act">AKSI / E</button>
+  <button class="action" id="restart">ULANGI</button>
+ </div>
+</div>
+</div>
+<div class="overlay" id="overlay">
+ <div class="box"><div class="sub">MALAM YANG PANJANG</div><h2 id="ovTitle">THE HAUNTED ROOM</h2><p id="ovText">Kamu terkunci di sebuah ruangan tua. Temukan tiga benda yang tersembunyi, ambil kunci, lalu buka pintu sebelum waktu habis.</p><p><b>Petunjuk:</b> Dekati benda dan tekan E. Hindari bayangan yang bergerak di ruangan.</p><button id="start">MULAI BERMAIN</button></div>
+</div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+const $=id=>document.getElementById(id);
+const player={x:90,y:365,r:13,speed:2.7};
+const items=[
+ {x:170,y:115,label:'Buku tua',kind:'book',got:false},
+ {x:610,y:130,label:'Lilin',kind:'candle',got:false},
+ {x:410,y:360,label:'Foto lama',kind:'photo',got:false}
+];
+const key={x:690,y:360,got:false};
+const door={x:750,y:220,w:30,h:85};
+let seconds=90,started=false,ended=false,monster={x:400,y:210},keys={},last=0,timer=null;
+function message(t){$('message').textContent=t}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function reset(){
+ player.x=90;player.y=365;items.forEach(i=>i.got=false);key.got=false;
+ seconds=90;started=true;ended=false;monster={x:400,y:210};
+ $('count').textContent='0/3';$('time').textContent=seconds;$('status').textContent='Cari petunjuk';
+ $('overlay').style.display='none';message('Temukan tiga benda yang tersembunyi.');last=performance.now();
+ if(timer)clearInterval(timer);
+ timer=setInterval(()=>{if(!started||ended)return;seconds--;$('time').textContent=seconds;if(seconds<=0)finish(false)},1000);
+ requestAnimationFrame(loop);
+}
+function finish(win){
+ if(ended)return;ended=true;started=false;clearInterval(timer);
+ $('ovTitle').textContent=win?'KAMU BERHASIL KELUAR':'WAKTU HABIS';
+ $('ovText').textContent=win?'Pintu terbuka. Kamu berhasil meninggalkan ruangan misterius ini!':'Waktu pencarian habis. Coba lagi dan perhatikan setiap sudut ruangan.';
+ $('start').textContent='MAIN LAGI';$('overlay').style.display='grid';
+}
+function interact(){
+ if(!started||ended)return;
+ let near=items.find(i=>!i.got&&dist(player,i)<43);
+ if(near){near.got=true;let n=items.filter(i=>i.got).length;$('count').textContent=n+'/3';message(near.label+' ditemukan!');if(n===3){$('status').textContent='Cari kunci';message('Semua benda ditemukan. Sekarang cari kunci!')}return}
+ if(!key.got&&dist(player,key)<43){key.got=true;$('status').textContent='Kunci ditemukan';message('Kunci didapat! Pergi ke pintu di sisi kanan.');return}
+ if(player.x>690&&player.y>190&&player.y<320){
+  if(key.got&&items.every(i=>i.got))finish(true);
+  else message('Pintu terkunci. Cari semua benda dan kunci dahulu.');
+  return;
+ }
+ message('Belum ada benda di dekatmu. Coba bergerak ke tempat lain.');
+}
+function draw(){
+ ctx.clearRect(0,0,800,470);
+ // floor and walls
+ ctx.fillStyle='#242027';ctx.fillRect(0,0,800,470);
+ ctx.fillStyle='#302831';ctx.fillRect(0,0,800,18);ctx.fillRect(0,452,800,18);ctx.fillRect(0,0,18,470);
+ // floorboards
+ ctx.strokeStyle='#393039';ctx.lineWidth=2;for(let y=45;y<450;y+=48){ctx.beginPath();ctx.moveTo(20,y);ctx.lineTo(780,y);ctx.stroke()}
+ // rugs and furniture
+ ctx.fillStyle='#382c34';ctx.fillRect(245,75,190,100);ctx.strokeStyle='#72545d';ctx.strokeRect(245,75,190,100);
+ ctx.fillStyle='#211c24';ctx.fillRect(45,70,110,65);ctx.fillRect(525,275,145,75);
+ ctx.fillStyle='#76565c';ctx.fillRect(65,85,70,35);ctx.fillRect(545,290,105,45);
+ // door
+ ctx.fillStyle=key.got?'#725044':'#49343a';ctx.fillRect(door.x,door.y,door.w,door.h);
+ ctx.strokeStyle='#a17b67';ctx.strokeRect(door.x,door.y,door.w,door.h);ctx.fillStyle='#d6b26c';ctx.beginPath();ctx.arc(door.x+7,door.y+44,3,0,Math.PI*2);ctx.fill();
+ // items
+ items.forEach(i=>{if(i.got)return;ctx.save();ctx.translate(i.x,i.y);
+ if(i.kind==='book'){ctx.fillStyle='#8d343d';ctx.fillRect(-12,-9,24,18);ctx.strokeStyle='#d3a6a0';ctx.strokeRect(-12,-9,24,18);ctx.fillStyle='#e8d5c7';ctx.fillRect(-2,-8,2,16)}
+ if(i.kind==='candle'){ctx.fillStyle='#e8d5a8';ctx.fillRect(-5,-12,10,24);ctx.fillStyle='#ffbd63';ctx.beginPath();ctx.ellipse(0,-15,4,7,0,0,Math.PI*2);ctx.fill()}
+ if(i.kind==='photo'){ctx.fillStyle='#d7c7ad';ctx.fillRect(-13,-10,26,20);ctx.fillStyle='#51414b';ctx.fillRect(-8,-6,16,12)}
+ ctx.restore()});
+ if(!key.got){ctx.strokeStyle='#e6bd65';ctx.lineWidth=4;ctx.beginPath();ctx.arc(key.x-5,key.y,7,0,Math.PI*2);ctx.moveTo(key.x+2,key.y);ctx.lineTo(key.x+17,key.y);ctx.lineTo(key.x+17,key.y+6);ctx.stroke()}
+ // monster shadow
+ ctx.fillStyle='rgba(0,0,0,.6)';ctx.beginPath();ctx.ellipse(monster.x,monster.y+12,18,9,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#171219';ctx.beginPath();ctx.arc(monster.x,monster.y,15,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#c45b63';ctx.fillRect(monster.x-7,monster.y-3,4,3);ctx.fillRect(monster.x+4,monster.y-3,4,3);
+ // player
+ ctx.fillStyle='#b7c1c5';ctx.beginPath();ctx.arc(player.x,player.y,player.r,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#26333b';ctx.fillRect(player.x-7,player.y+8,14,9);
+ // flashlight vignette
+ let g=ctx.createRadialGradient(player.x,player.y,35,player.x,player.y,260);g.addColorStop(0,'rgba(255,235,190,0)');g.addColorStop(1,'rgba(0,0,0,.78)');ctx.fillStyle=g;ctx.fillRect(0,0,800,470);
+}
+function loop(now){
+ if(!started)return;
+ let dx=0,dy=0;if(keys.ArrowUp||keys.w)dy--;if(keys.ArrowDown||keys.s)dy++;if(keys.ArrowLeft||keys.a)dx--;if(keys.ArrowRight||keys.d)dx++;
+ if(dx||dy){let l=Math.hypot(dx,dy);player.x+=dx/l*player.speed;player.y+=dy/l*player.speed}
+ player.x=Math.max(35,Math.min(760,player.x));player.y=Math.max(35,Math.min(435,player.y));
+ // spooky shadow slowly follows, no collision/game over
+ let d=dist(monster,player);if(d>90){monster.x+=(player.x-monster.x)*.0018;monster.y+=(player.y-monster.y)*.0018}
+ draw();requestAnimationFrame(loop);
+}
+window.addEventListener('keydown',e=>{let k=e.key.length===1?e.key.toLowerCase():e.key;keys[k]=true;if(k==='e'||k==='Enter')interact();if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(k))e.preventDefault()});
+window.addEventListener('keyup',e=>{let k=e.key.length===1?e.key.toLowerCase():e.key;keys[k]=false});
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+$('act').onclick=interact;$('restart').onclick=reset;$('start').onclick=reset;
+c.addEventListener('click',e=>{if(!started)return;const r=c.getBoundingClientRect(),x=(e.clientX-r.left)*800/r.width,y=(e.clientY-r.top)*470/r.height;let target=[...items.filter(i=>!i.got),...(key.got?[]:[key])].sort((a,b)=>dist({x,y},a)-dist({x,y},b))[0];if(target&&dist({x,y},target)<65){player.x=target.x;player.y=target.y;interact()}});
+draw();
+})();
+</script>
+</body></html>
